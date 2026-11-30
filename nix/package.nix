@@ -158,7 +158,16 @@ rustPlatform.buildRustPackage {
     sed "s|^Exec=smartconnect-display|Exec=$libexec/smartconnect-display|" \
       packaging/dev.smartconnect.Display.desktop \
       > "$out/share/applications/dev.smartconnect.Display.desktop"
+    # "Send to phone": Open With in any file manager, and Dolphin's right-click menu.
+    sed "s|smartconnectd send|$out/bin/smartconnectd send|" \
+      packaging/dev.smartconnect.SendToPhone.desktop \
+      > "$out/share/applications/dev.smartconnect.SendToPhone.desktop"
     chmod 644 "$out/share/applications/"*.desktop
+    install -d "$out/share/kio/servicemenus"
+    sed "s|smartconnectd send|$out/bin/smartconnectd send|" \
+      packaging/file-managers/dev.smartconnect.send-to-phone.desktop \
+      > "$out/share/kio/servicemenus/dev.smartconnect.send-to-phone.desktop"
+    chmod 755 "$out/share/kio/servicemenus/dev.smartconnect.send-to-phone.desktop"
 
     install -Dm644 packaging/dev.smartconnect.Linux.svg \
       "$out/share/icons/hicolor/scalable/apps/dev.smartconnect.Linux.svg"

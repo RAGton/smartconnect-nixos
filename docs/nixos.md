@@ -111,3 +111,14 @@ services.smartconnect.package =
   - `src/server.rs`: restricts fex `/websocket` and `/download` clipboard-image routes to the currently connected phone's IP and only while an offer is active.
   - `files/src/localfs.rs`: refuses symlinks in `read()` and `thumbnail()` (`symlink_metadata` + `is_file()`).
   - `nix/nixos-module.nix`: defaults `tokenTtl` to `180` seconds and supports per-interface firewall rules (`firewallInterfaces`).
+
+## Send to phone from GNOME Files
+
+The package installs *Open With → Send to phone* and Dolphin's right-click entry. GNOME Files reads
+scripts per user only, so add its *Scripts → Send to phone* entry yourself:
+
+```sh
+mkdir -p ~/.local/share/nautilus/scripts
+printf '#!/bin/sh\nexec smartconnectd send --notify -- "$@"\n' > ~/.local/share/nautilus/scripts/"Send to phone"
+chmod +x ~/.local/share/nautilus/scripts/"Send to phone"
+```

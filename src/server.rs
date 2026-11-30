@@ -61,6 +61,9 @@ pub struct Daemon {
     pub ble_address: Option<String>,
     pub clipboard: Arc<LocalClipboard>,
     active_sessions: AtomicUsize,
+    /// The address of each live control session (one entry per session, so a phone on Wi-Fi and
+    /// on the cable at once is listed twice). fex requests are only served to these addresses.
+    session_ips: Mutex<Vec<IpAddr>>,
     /// Last seen `/readyfor/mdns` endpoint per paired phone (from its mDNS advert).
     phone_mdns: Mutex<HashMap<String, SocketAddr>>,
     endpoints_path: PathBuf,
@@ -122,6 +125,7 @@ impl Daemon {
             ble_address,
             clipboard: LocalClipboard::new(),
             active_sessions: AtomicUsize::new(0),
+            session_ips: Mutex::new(Vec::new()),
             phone_mdns: Mutex::new(endpoints),
             endpoints_path,
             user_disconnected: std::sync::atomic::AtomicBool::new(false),
@@ -185,6 +189,12 @@ impl Daemon {
     /// Whether any phone currently holds a control session.
     pub fn is_connected(&self) -> bool {
         self.active_sessions.load(Ordering::SeqCst) > 0
+    }
+
+    /// Whether `ip` holds a live control session. Unlike [`Daemon::phone_ip`], this includes a
+    /// phone on the USB cable, whose address is deliberately not remembered.
+    pub fn is_session_peer(&self, ip: IpAddr) -> bool {
+        self.session_ips.lock().unwrap().contains(&ip.to_canonical())
     }
 
     /// Whether the daemon may reconnect on its own: not connected, and the user didn't disconnect.
@@ -387,7 +397,7 @@ async fn handle(daemon: Arc<Daemon>, acceptor: TlsAcceptor, tcp: TcpStream, peer
     if let Some(target) = crate::fex_host::target(&head).filter(|t| crate::fex_host::is_fex(t)).map(str::to_owned) {
         if !daemon.is_connected()
             || !daemon.clipboard.fex().has_offers()
-            || daemon.phone_ip() != Some(peer.ip().to_canonical())
+            || !daemon.is_session_peer(peer.ip())
         {
             warn!(%peer, "fex: rejecting request from non-session peer or with no active offer");
             return Ok(());
@@ -501,6 +511,7 @@ async fn handle(daemon: Arc<Daemon>, acceptor: TlsAcceptor, tcp: TcpStream, peer
     log.record("out", &out);
 
     daemon.active_sessions.fetch_add(1, Ordering::SeqCst);
+    daemon.session_ips.lock().unwrap().push(peer.ip().to_canonical());
     let name = hello.device_name.map(str::to_owned);
     daemon.status.update(|s| {
         s.connected = true;
@@ -514,6 +525,12 @@ async fn handle(daemon: Arc<Daemon>, acceptor: TlsAcceptor, tcp: TcpStream, peer
     daemon.clear_phone_close();
     daemon.phone_said_bye.store(false, Ordering::SeqCst);
     let result = session_loop(&mut tx, &mut rx, &mut log, peer, &daemon, &stable_id).await;
+    {
+        let mut ips = daemon.session_ips.lock().unwrap();
+        if let Some(i) = ips.iter().position(|ip| *ip == peer.ip().to_canonical()) {
+            ips.swap_remove(i);
+        }
+    }
     if daemon.active_sessions.fetch_sub(1, Ordering::SeqCst) == 1 {
         daemon.status.update(|s| s.connected = false);
         if daemon.phone_said_bye.load(Ordering::SeqCst) {
@@ -572,6 +589,10 @@ where
                             }
                             if msg.service_id == clipboard::SERVICE_FILE_EX {
                                 clipboard::on_file_ex(peer.ip().to_canonical(), d, daemon.clipboard.clone());
+                                crate::received_files::on_file_ex(peer.ip().to_canonical(), d, daemon.notifier.get().cloned());
+                            }
+                            if msg.service_id == crate::share_hub::SERVICE_FILE_STATION {
+                                crate::share_hub::on_file_station(&daemon, d);
                             }
                             if matches!(msg.service_id, notifications::SERVICE_NOTIFY | notifications::SERVICE_NOTIFY_WIDGET) {
                                 if let Some(n) = daemon.notifier.get() {

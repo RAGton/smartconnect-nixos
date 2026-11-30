@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The READM
 
 ## [Unreleased]
 
+### Added
+
+- Files the phone sends with Smart Connect's **Send files** are received automatically into `SmartConnect/` in the Downloads folder, with a desktop notification. Before, the phone's transfer stayed at 0 %.
+
 ### Fixed
 
 - Images copied on the PC reach the phone again when it is connected by USB cable: the check that fex downloads come from the connected phone compared against its Wi-Fi address only, so a phone on the cable was always refused. It now accepts any address that holds a live session.
